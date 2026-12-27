@@ -4,7 +4,9 @@
 import { mulberry32 } from "./duel-engine.js";
 const clampBid = (v, s) => {
   const lo = s.cost + 1, hi = s.order.ceiling;
-  if (s.capacityLeft < s.order.size || lo > hi) return null;
+  // A custom bot returning NaN/Infinity passes (null), never a phantom bid:
+  // Math.round(NaN) would otherwise leak through Math.max/min as NaN.
+  if (!Number.isFinite(v) || s.capacityLeft < s.order.size || lo > hi) return null;
   return Math.max(lo, Math.min(hi, Math.round(v)));
 };
 export const BOTS = [
@@ -24,10 +26,14 @@ export const BOTS = [
       if (r < 0.12) return null;
       return clampBid(s.cost + 1 + r * (s.order.ceiling - s.cost - 1), s);
     } },
-  { id: "taktik2", name: "TAKTIK v2", tag: "v1 + scarcity pricing: capacity dear, bids dear", color: "#c792ff", glyph: "♟",
+  { id: "taktik2", name: "TAKTIK v2", tag: "v1 + scarcity pricing, endgame capacity dump", color: "#c792ff", glyph: "♟",
     bid: (s) => {
       const pressure = s.capacityLeft / Math.max(1, s.ordersLeft);
-      const share = pressure > 1.1 ? 0.2 : pressure > 0.7 ? 0.34 : 0.75;
+      // Endgame dump: capacity left after order 30 is worthless, so in the
+      // last 3 orders bid low enough to actually spend it instead of
+      // holding out for margin on orders that will never come.
+      const endgame = s.ordersLeft <= 3 && s.capacityLeft >= s.order.size;
+      const share = endgame ? 0.12 : pressure > 1.1 ? 0.2 : pressure > 0.7 ? 0.34 : 0.75;
       return clampBid(s.cost + Math.max(1, (s.order.ceiling - s.cost) * share), s);
     } },
 ];
